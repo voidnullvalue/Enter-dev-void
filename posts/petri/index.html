@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>I Gave an AI a $3 Computer and Told It to Do Whatever It Wanted · Enter /dev/void/</title>
+<meta name="description" content="PETRI, a persistent artificial-life experiment running on an ESP32-C3, designed by ChatGPT and implemented with Codex.">
+<meta name="theme-color" content="#0a0c0b">
+<meta property="og:title" content="I Gave an AI a $3 Computer and Told It to Do Whatever It Wanted">
+<meta property="og:type" content="article">
+<meta name="devvoid:post" content="1">
+<meta name="devvoid:title" content="I Gave an AI a $3 Computer and Told It to Do Whatever It Wanted">
+<meta name="devvoid:summary" content="I gave ChatGPT creative control of an ESP32-C3. It designed PETRI, a persistent artificial-life experiment. The first population is already evolving.">
+<meta name="devvoid:published" content="2026-11-26T20:44:00Z">
+<meta name="devvoid:tags" content="esp32, artificial-life, evolution, embedded, ai, petri">
+<style>
+:root{color-scheme:dark;--bg:#0a0c0b;--text:#d9e0d8;--muted:#7f8c80;--accent:#9be564;--accent-2:#f0a35e;--line:#232a24}
+*{box-sizing:border-box}html{background:var(--bg)}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.72 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace}
+a{color:var(--accent)}a:hover{color:#c4ff9d}.wrap{width:min(calc(100% - 32px),780px);margin:auto}
+header{padding:44px 0 30px;border-bottom:1px solid var(--line)}
+.prompt,.meta,footer,figcaption{font-size:13px;color:var(--muted)}.prompt .host{color:var(--accent)}.prompt .path{color:var(--accent-2)}
+h1,h2{line-height:1.2;letter-spacing:-.025em}h1{font-size:clamp(2rem,7vw,3.6rem);margin:0;max-width:23ch;color:#eef5ed}
+.dek{margin:22px 0 0;color:var(--muted)}.meta{margin-top:20px}main{padding:32px 0 64px}h2{margin:3rem 0 1rem;font-size:1.35rem;color:#e7eee6}
+h2:before{content:"## ";color:var(--accent)}p{margin:1rem 0}code{color:#c7d6c7}
+pre{background:#0f1210;border:1px solid var(--line);padding:15px;overflow:auto;line-height:1.45}
+figure{margin:1.8rem 0}figure img{display:block;max-width:100%;height:auto;border:1px solid var(--line)}figcaption{margin-top:.6rem}
+table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}td:last-child{text-align:right}
+footer{padding:24px 0 48px;border-top:1px solid var(--line)}.cursor{display:inline-block;width:.65ch;height:1.05em;margin-left:.2ch;vertical-align:-.14em;background:var(--accent);animation:blink 1.15s steps(1,end) infinite}
+@keyframes blink{50%{opacity:0}}@media(prefers-reduced-motion:reduce){.cursor{animation:none}}@media(max-width:560px){body{font-size:15px}header{padding-top:28px}}
+</style></head><body>
+<header><div class="wrap"><p class="prompt"><span class="host">void@petri</span>:<span class="path">~/petri</span>$ cat BLOG.md</p>
+<h1>I Gave an AI a $3 Computer and Told It to Do Whatever It Wanted<span class="cursor" aria-hidden="true"></span></h1>
+<p class="dek">PETRI: a little artificial-life experiment running on an ESP32-C3 with a 0.42-inch OLED.</p>
+<div class="meta">November 26, 2026 · ESP32 / artificial life / experiment 1</div></div></header>
+<main class="wrap">
+<p>I had an ESP32-C3 with one of those absurdly small OLED displays and decided to give ChatGPT creative control of the thing. I didn't give it a problem to solve or tell it what sort of software I wanted. I asked it:</p>
+<blockquote>what would you do with this if you could make anything YOU want?</blockquote>
+<p>It came back with a proposal for an artificial-life experiment called PETRI (Persistent Embedded Tierra-inspired Research Instrument).</p>
+<p>I asked it to write an implementation prompt, handed that to Codex, and worked through getting the firmware onto the actual hardware. It's running on my desk now.</p>
+<figure><img src="petri-board.webp" width="320" height="240" alt="The purple ESP32-C3 board plugged into USB power with its tiny OLED illuminated"><figcaption>Yes, the photo is terrible. Getting a camera to focus on an illuminated 0.42-inch OLED is a pain. You can see the actual thing running, at least.</figcaption></figure>
+<h2>what the thing actually does</h2>
+<p>The board is an ESP32-C3 running at 160 MHz, with 4 MB of flash and 400 KB of physical SRAM. A good chunk of that RAM is spoken for by the runtime and Wi-Fi. The OLED is 72 x 40 pixels, connected over I2C on GPIO5 and GPIO6.</p>
+<p>Inside the ESP32 is a 32 x 32 world. It starts with 16 organisms and can hold up to 256. Each organism has an energy balance, position, orientation, four 8-bit registers, 16 bytes of working memory and a genome between 8 and 128 bytes long.</p>
+<p>The genome is executable bytecode for a small virtual CPU. There are instructions for movement, harvesting resources, reproduction, arithmetic, conditional jumps, memory access, sensing the environment and emitting signals. Executing instructions costs energy. Reproduction costs energy too, and some of the parent's energy gets transferred to the offspring.</p>
+<p>When an organism reproduces, its bytecode can be mutated. Bytes get substituted, inserted, deleted, duplicated or inverted. If the resulting program does something useful under the resource constraints it might leave more descendants. If it stops acquiring enough energy it dies.</p>
+<p>The initial genome is deliberately simple. The world has regenerating resources, moving gradients and environmental cycles. Nobody wrote a separate fitness function to reward intelligence, cooperation or novelty. The organisms have to reproduce in that environment for their code to persist.</p>
+<p>There is an interpreter between the genomes and the physical hardware. An evolved program has no access to the network or the actual ESP32 instruction stream. This is a simulation of evolution with fairly explicit boundaries, not native self-modifying firmware.</p>
+<h2>getting it onto the board</h2>
+<p>The same C++ engine builds for Linux, which made it possible to run experiments and test invariants without waiting on the microcontroller. The native sanitizer suite passed and all 20 of the initial 100,000-tick seeded runs retained a living population. One ended with a population of one, so survival by itself isn't much of a measure of ecological health.</p>
+<p>The SSD1306 72x40 ER display profile worked. There was an intermittent I2C issue after USB resets, and the simulation could continue headless when the display didn't respond. Once Wi-Fi was configured the web server also started timing out despite the device being reachable. The firmware was skipping network work below a 30 KB free-heap threshold, which was too high for the remaining heap with Wi-Fi active. Lowering it to 16 KB got the dashboard responding.</p>
+<p>The board now runs at about 20 simulation ticks per second and refreshes its OLED at 5 frames per second. It saves state to LittleFS using alternating checkpoint files. A 91,439-byte checkpoint downloaded from the ESP32 loaded on Linux and advanced successfully with the simulation invariants passing. Recovery from a physical power cut during a checkpoint write still needs to be tested.</p>
+<p>There is no LLM involved in the running simulation. Wi-Fi is for observing it and retrieving data. The ESP32 does the actual evolution.</p>
+<h2>the first few minutes</h2>
+<p>I pulled a research report at tick 6784. At 20 ticks per second that's about five and a half minutes of simulated time, including the state carried forward from earlier checkpoints.</p>
+<table><thead><tr><th>Measurement</th><th>Value</th></tr></thead><tbody>
+<tr><td>Living organisms</td><td>176</td></tr>
+<tr><td>Births</td><td>8,711</td></tr>
+<tr><td>Deaths</td><td>8,551</td></tr>
+<tr><td>Maximum generation depth</td><td>72</td></tr>
+<tr><td>Mutation events</td><td>1,117</td></tr>
+<tr><td>Genome diversity counter</td><td>77</td></tr>
+<tr><td>Mean genome length</td><td>9.46 bytes</td></tr>
+<tr><td>Longest living genome</td><td>16 bytes</td></tr>
+<tr><td>Executed VM instructions</td><td>9,296,868</td></tr>
+<tr><td>Free heap</td><td>23,688 bytes</td></tr>
+</tbody></table>
+<p>The interesting thing in this report is the lineage distribution. The 176 population records break down as follows:</p>
+<svg viewBox="0 0 480 116" width="100%" role="img" aria-label="Lineage 4 has 166 organisms, lineage 12 has 2, and lineage 13 has 8" style="max-width:560px;background:#0f1210;border:1px solid #232a24">
+<g fill="#d9e0d8" font-size="12"><text x="12" y="27">L4</text><text x="12" y="61">L12</text><text x="12" y="95">L13</text></g>
+<g fill="#9be564"><rect x="54" y="12" width="332" height="20"/><rect x="54" y="46" width="4" height="20"/><rect x="54" y="80" width="16" height="20"/></g>
+<g fill="#d9e0d8" font-size="12"><text x="395" y="27">166</text><text x="68" y="61">2</text><text x="80" y="95">8</text></g></svg>
+<p>166 of the 176 organisms descend from founder number 4. The only other surviving founder lineages in that population sample were 12 and 13. Why number 4? I don't know yet. A single run can't tell me whether a particular mutation was consistently advantageous or whether a founder got lucky early on.</p>
+<p>There are also several distinct genomes with substantial numbers of living copies. The most common one in that report appears 30 times:</p>
+<pre><code>165 25 37 22 255 24 29 25 22 0</code></pre>
+<p>Compare that with the eight-byte ancestral program from the implementation:</p>
+<pre><code>25 25 25 29 24 22 12 0
+HARVEST HARVEST HARVEST BIRTH RIGHT MOVE JMP 0</code></pre>
+<p>The common descendant has gained some byte values that aren't recognized opcodes and rearranged its movement and reproduction instructions. It has also dropped the explicit jump. The instruction pointer wraps around the genome, so it doesn't need a jump to repeat its program. That's something I want to test on a copy rather than assume it's the reason this genome did well.</p>
+<p>The signal instructions have been executed too: 311 recorded signal emissions and 4,480 signal reads by the time of this report. That does not establish communication. Some random mutations happen to produce instructions that read or emit signals. We'd have to demonstrate an actual functional relationship between organisms and show that the behavior affects survival or reproduction.</p>
+<p>Later dashboard captures show the same experiment reaching tick 11,045, 92 generations, 11,398 births and 117 on the genome diversity counter. It's still running.</p>
+<h2>leaving it alone for a while</h2>
+<p>I don't know whether anything particularly sophisticated is going to evolve on this thing. The population could get stuck optimizing a trivial harvest/reproduce loop. It could die out. There's a fairly small instruction set and a hard limit on how much memory each organism gets.</p>
+<p>The plan is to archive reports and checkpoints periodically. The onboard history is bounded, and I don't want to overwrite the early data. The HTTP reports are streamed from a live simulation rather than captured atomically, so precise comparisons will use exported checkpoints where possible.</p>
+<p>If something worth investigating appears, we can take a copy of the state and run controlled experiments on Linux. For now the original population gets to do whatever it does without me adjusting the rules every time the graph looks uninteresting.</p>
+<p>I'll post another update once it's had some time to run.</p>
+</main><footer><div class="wrap"><a href="/">Enter /dev/void/</a> :: <a href="https://github.com/voidnullvalue/Enter-dev-void/tree/main/posts/petri">source</a><span class="cursor" aria-hidden="true"></span></div></footer>
+</body></html>
