@@ -33,7 +33,7 @@ footer{padding:24px 0 48px;border-top:1px solid var(--line)}.cursor{display:inli
 <p>I had an ESP32-C3 with one of those absurdly small OLED displays and decided to give ChatGPT creative control of the thing. I didn't give it a problem to solve or tell it what sort of software I wanted. I asked it:</p>
 <blockquote>what would you do with this if you could make anything YOU want?</blockquote>
 <p>It came back with a proposal for an artificial-life experiment called PETRI (Persistent Embedded Tierra-inspired Research Instrument).</p>
-<p>I asked it to write an implementation prompt, handed that to Codex, and worked through getting the firmware onto the actual hardware. It's running on my desk now.</p>
+<p>I asked it to write an implementation prompt, handed that to Codex, and worked through getting the firmware onto the actual hardware. It's running on my kitchen counter now.</p>
 <figure><img src="petri-board.webp" width="320" height="240" alt="The purple ESP32-C3 board plugged into USB power with its tiny OLED illuminated"><figcaption>Yes, the photo is terrible. Getting a camera to focus on an illuminated 0.42-inch OLED is a pain. You can see the actual thing running, at least.</figcaption></figure>
 <h2>what the thing actually does</h2>
 <p>The board is an ESP32-C3 running at 160 MHz, with 4 MB of flash and 400 KB of physical SRAM. A good chunk of that RAM is spoken for by the runtime and Wi-Fi. The OLED is 72 x 40 pixels, connected over I2C on GPIO5 and GPIO6.</p>
