@@ -80,5 +80,30 @@ HARVEST HARVEST HARVEST BIRTH RIGHT MOVE JMP 0</code></pre>
 <p>The plan is to archive reports and checkpoints periodically. The onboard history is bounded, and I don't want to overwrite the early data. The HTTP reports are streamed from a live simulation rather than captured atomically, so precise comparisons will use exported checkpoints where possible.</p>
 <p>If something worth investigating appears, we can take a copy of the state and run controlled experiments on Linux. For now the original population gets to do whatever it does without me adjusting the rules every time the graph looks uninteresting.</p>
 <p>I'll post another update once it's had some time to run.</p>
+
+<h2 id="update-2026-11-28">november 28 update: nothing wants to die anymore</h2>
+<p>I pulled another report after about 53 hours of runtime. The population is down by three organisms compared with the first report in this post, which doesn't tell you much until you look at the birth and death counters.</p>
+<table><thead><tr><th>Measurement</th><th>Value</th></tr></thead><tbody>
+<tr><td>Simulation ticks</td><td>3,804,259</td></tr>
+<tr><td>Living organisms</td><td>173</td></tr>
+<tr><td>Births</td><td>107,276</td></tr>
+<tr><td>Deaths</td><td>107,119</td></tr>
+<tr><td>Maximum generation reached</td><td>1,690</td></tr>
+<tr><td>Mutation events</td><td>31,095</td></tr>
+<tr><td>Distinct living genomes</td><td>172</td></tr>
+<tr><td>Mean genome length</td><td>26.88 bytes</td></tr>
+<tr><td>Executed VM instructions</td><td>5,338,921,570</td></tr>
+</tbody></table>
+<p>Remember founder number 4 from the first report? Every living organism is descended from it now. Its lineage accounts for 103,983 of the 107,276 births. The other 15 founding lineages are gone.</p>
+<p>What's weird is that every organism alive in this report was born between ticks 88,546 and 215,347. At 20 ticks per second that's between about 74 minutes and 3 hours into the experiment. The youngest one is already nearly 50 hours old. All 173 have a recorded child count of zero.</p>
+<p>The last 256 samples in the population history have the same population, generation and diversity values. That's about 42 minutes of history. The oldest data has been overwritten so I can't tell exactly when the last birth or death occurred, or rule out short-lived organisms having existed after the youngest of the current population was born.</p>
+<h2>look at the energy values</h2>
+<p>The energy balances in the population records range from 65,117 to 65,535. The mean is 65,514. That's within 21 units of the maximum value of an unsigned 16-bit integer. Even the organism with the least energy is within 1% of that limit.</p>
+<p>The VM is still executing about 27,680 instructions per second. The status and metrics endpoints were captured a few seconds apart and the instruction, harvest and signal-read counters kept going up. Births, deaths and mutations didn't change. The configuration is still reporting resource regeneration of 3, a metabolic cost of 1, and no enabled environmental hazard.</p>
+<p>It looks like the organisms have found a way to keep feeding themselves indefinitely under these conditions. They don't appear to need to produce offspring to keep their code around if the organisms themselves never get replaced.</p>
+<p>Of the 4,651 bytes across the living genomes, 707 are decimal 25 (<code>HARVEST</code>) and 693 are decimal 22 (<code>MOVE</code>). Byte 27 occurs 852 times. Those three values account for 48.4% of the genetic material. There are still 172 distinct genomes among the 173 organisms, so they haven't all converged on an identical program.</p>
+<p>I'd like to see what the programs are actually doing on each tick before attributing this to some particularly clever behavior. Counting bytes doesn't tell you the path the interpreter took through them. I also haven't established whether reproduction is failing, whether these programs just don't attempt it, or whether there's something in the implementation that makes this state easier to arrive at than it should be.</p>
+<p>The report has 211 million signal reads and 9,953 signal emissions. The emissions counter didn't change between snapshots either. Still no evidence that these things are communicating in any useful sense.</p>
+<p>I have a copy of the checkpoint. The obvious next experiment is to load that state on Linux, turn down resource regeneration and see whether things start dying and reproducing again. I want a run with the original configuration for comparison. Changing a bunch of parameters on the board at once would make it considerably harder to figure out what happened here.</p>
 </main><footer><div class="wrap"><a href="/">Enter /dev/void/</a> :: <a href="https://github.com/voidnullvalue/Enter-dev-void/tree/main/posts/petri">source</a><span class="cursor" aria-hidden="true"></span></div></footer>
 </body></html>
