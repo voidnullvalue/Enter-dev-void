@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stormlab: synthesizing a thunderstorm in a browser · Enter /dev/void/</title>
+<meta name="description" content="A completely procedural thunderstorm simulator, and why getting the thunder to sound like thunder took more work than expected.">
+<meta name="devvoid:post" content="1">
+<meta name="devvoid:title" content="Stormlab: synthesizing a thunderstorm in a browser">
+<meta name="devvoid:summary" content="A completely procedural thunderstorm simulator, and why getting the thunder to sound like thunder took more work than expected.">
+<meta name="devvoid:published" content="2026-11-29T17:46:00Z">
+<meta name="devvoid:tags" content="audio, dsp, javascript, simulation, acoustics">
+<style>
+:root{color-scheme:dark;--bg:#0a0c0b;--text:#d9e0d8;--muted:#7f8c80;--accent:#9be564;--accent-2:#f0a35e;--line:#232a24}
+*{box-sizing:border-box}html{background:var(--bg)}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.72 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace}
+a{color:var(--accent)}a:hover{color:#c4ff9d}.wrap{width:min(calc(100% - 32px),780px);margin:auto}
+header{padding:44px 0 30px;border-bottom:1px solid var(--line)}
+.prompt,.meta,footer,figcaption{font-size:13px;color:var(--muted)}.prompt .host{color:var(--accent)}.prompt .path{color:var(--accent-2)}
+h1,h2{line-height:1.2;letter-spacing:-.025em}h1{font-size:clamp(2rem,7vw,3.6rem);margin:0;max-width:23ch;color:#eef5ed}
+.dek{margin:22px 0 0;color:var(--muted)}.meta{margin-top:20px}main{padding:32px 0 64px}h2{margin:3rem 0 1rem;font-size:1.35rem;color:#e7eee6}
+h2:before{content:"## ";color:var(--accent)}p{margin:1rem 0}code{color:#c7d6c7}
+pre{background:#0f1210;border:1px solid var(--line);padding:15px;overflow:auto;line-height:1.45}
+figure{margin:1.8rem 0}figure img{display:block;max-width:100%;height:auto;border:1px solid var(--line)}figcaption{margin-top:.6rem}
+table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}td:last-child{text-align:right}
+footer{padding:24px 0 48px;border-top:1px solid var(--line)}.cursor{display:inline-block;width:.65ch;height:1.05em;margin-left:.2ch;vertical-align:-.14em;background:var(--accent);animation:blink 1.15s steps(1,end) infinite}
+@keyframes blink{50%{opacity:0}}@media(prefers-reduced-motion:reduce){.cursor{animation:none}}@media(max-width:560px){body{font-size:15px}header{padding-top:28px}}
+</style></head><body>
+<header><div class="wrap"><p class="prompt"><span class="host">void@stormlab</span>:<span class="path">~/stormlab</span>$ cat BLOG.md</p>
+<h1>Stormlab: synthesizing a thunderstorm in a browser<span class="cursor" aria-hidden="true"></span></h1>
+<p class="dek">A storm generator that doesn't contain a single recording of a storm.</p>
+<div class="meta">November 29, 2026 · DSP / Web Audio / simulation</div></div></header>
+<main class="wrap">
+<p>I wanted to see how close we could get to the sound of an actual thunderstorm using synthesis alone. I've got a subwoofer and a rather elaborate audio setup at home, and the sort of thunder I want to reproduce is the stuff that makes the house rumble. Most of the thunderstorm audio I've encountered is recorded. I wanted the storm itself to be generated.</p>
+<p>Anyway, <a href="./simulator.html">the simulator is here</a>. Turn the volume down before you start messing with the close lightning settings. The <a href="https://github.com/voidnullvalue/Stormlab">source is on GitHub</a>.</p>
+<h2>what do you actually synthesize?</h2>
+<p>I found a 2022 AES paper, <a href="https://arxiv.org/abs/2204.08026">Advances in Thunder Sound Synthesis</a>, and had ChatGPT look at the underlying research. The authors got better perceptual results than the other methods they tested, but the synthesized thunder still rated below real thunder.</p>
+<p>Lightning is an extended acoustic source. Different parts of the channel are at different distances from you, so even if you could generate the correct pressure waveform for a short piece of channel, you still have to figure out when the sound from each piece gets to the listener. The simulator generates branching channels in three dimensions, assigns varying source strengths, and sums delayed pressure pulses from positions along those channels.</p>
+<p>There are several scales of bipolar pressure pulses. Short ones provide the sharper shock fronts, longer ones contribute to the low-frequency pressure. The renderer accounts for temperature, humidity, wind, approximate travel time and frequency-dependent atmospheric absorption. It also generates secondary arrivals with progressively less high-frequency content. There are approximations all over this thing; it isn't solving the full hydrodynamics of a lightning discharge.</p>
+<h2>the first several versions sounded wrong</h2>
+<p>The first thing that stood out was the bass. It sounded artificial. Some of the early code was generating excessively broad pulses and feeding fixed structural resonances. Those resonances went away and the pressure fronts got considerably shorter. Then the thunder was too quiet.</p>
+<p>Part of that turned out to be gain staging. The old master and thunder gains together were knocking about 14.5 dB off the signal. The gain controls were changed and the rendering got more short, irregular pressure fronts. I also wanted the crack to have a tail to it. A nearby strike doesn't sound like someone clicked a button to stop playing a transient, the sound keeps arriving and gets darker as it dies away.</p>
+<p>The sub-bass needs to work with the crossover in an ordinary stereo system, so the low-frequency component is shared between channels rather than being two unrelated signals that could cancel when summed.</p>
+<h2>the EQ experiment</h2>
+<p>At one point the application could download thunderstorm clips from ESC-50 and compare the average energy in six frequency bands. It could also try to fit an EQ. I ran that against 13 training recordings and 10 held-out recordings. The raw v0.7 model reported a 16.69 dB RMS relative spectral error. The fitted version reported 13.64 dB. All six EQ bands hit their adjustment limits.</p>
+<p>That's useful as a clue, but the reference clips have unknown lightning distances and contain other weather sounds. The comparison normalizes the relative band energy, too, so it says nothing about how much actual pressure the subwoofer is producing. I removed the entire calibration interface, downloads and listening-test feature. I'd rather change the source model than have an EQ try to undo whatever is wrong with it.</p>
+<p>v0.9 adds intermediate-scale shock packets and weights the extended-channel low-frequency contribution by distance. It also increases the strength of short shock fronts. In a seeded outdoor cloud-to-ground render at 2.5 km, the relative 220–700 Hz band energy went from -22.9 to -7.0 dB. That's a comparison of the two versions, not proof that the new one matches real thunder. The nearby render also loses some absolute bass after peak protection, so there is still work to do there. The high-frequency discrepancy at distance hasn't gone away either.</p>
+<h2>the browser implementation</h2>
+<p>The whole application is one HTML file. Web Workers generate the pressure waveforms and the rain, hail and wind audio; Web Audio handles playback and the mix. You can adjust the storm distance, flash rate, environment, crackle and deep pressure, or render an individual strike from a seed and export it as WAV. No samples are played in the simulation and there are no external audio dependencies.</p>
+<p>Some of the other research used for the implementation: <a href="https://doi.org/10.1029/2019GL085369">Lacroix et al. (2019)</a> on shockwave modeling, <a href="https://doi.org/10.1029/2023JD038714">Bestard et al. (2023)</a> on acoustic power distribution and <a href="https://doi.org/10.1029/2025JD043626">Bestard et al. (2025)</a> on the vertical distribution of acoustic power. The last paper's measurements cover 1–100 Hz, so it doesn't establish what the top end of the audible spectrum ought to look like.</p>
+<p>I wouldn't call this physically validated. The generated audio has an arbitrary digital amplitude reference rather than a calibrated sound pressure in pascals, and I haven't established indistinguishability from an actual storm. It is an interesting problem and the implementation is small enough that you can go look at exactly how it generates the sound.</p>
+<p><a href="./simulator.html">run Stormlab</a> :: <a href="https://github.com/voidnullvalue/Stormlab">source</a></p>
+</main><footer><div class="wrap"><a href="/">Enter /dev/void/</a> :: <a href="https://github.com/voidnullvalue/Enter-dev-void/tree/main/posts/stormlab">post source</a></div></footer></body></html>
