@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>reverse engineering SPOOBOOLA: putting a disco light on the network · Enter /dev/void/</title>
+<meta name="description" content="Replacing the firmware on a CIU32L030 party light, adding an ESP32-C3 controller and fixing LedFx's shared DDP fixture behavior."><meta name="theme-color" content="#0a0c0b">
+<meta property="og:title" content="reverse engineering SPOOBOOLA: putting a disco light on the network"><meta property="og:description" content="Replacing the firmware on a CIU32L030 party light, adding an ESP32-C3 controller and fixing LedFx's shared DDP fixture behavior."><meta property="og:type" content="article">
+<meta name="devvoid:post" content="1"><meta name="devvoid:title" content="reverse engineering SPOOBOOLA: putting a disco light on the network">
+<meta name="devvoid:summary" content="Replacing the firmware on a CIU32L030 party light, adding an ESP32-C3 controller and fixing LedFx's shared DDP fixture behavior.">
+<meta name="devvoid:published" content="2026-12-20">
+<meta name="devvoid:tags" content="reverse-engineering, hardware, embedded, esp32, mqtt, ledfx, ddp">
+<style>
+:root{color-scheme:dark;--bg:#0a0c0b;--text:#d9e0d8;--muted:#7f8c80;--accent:#9be564;--accent-2:#f0a35e;--line:#232a24}
+*{box-sizing:border-box}html{background:var(--bg)}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.72 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace}
+a{color:var(--accent)}a:hover{color:#c4ff9d}.wrap{width:min(calc(100% - 32px),780px);margin:auto}
+header{padding:44px 0 30px;border-bottom:1px solid var(--line)}
+.prompt,.meta,footer{font-size:13px;color:var(--muted)}.prompt .host{color:var(--accent)}.prompt .path{color:var(--accent-2)}
+h1,h2{line-height:1.2;letter-spacing:-.025em}h1{font-size:clamp(2rem,7vw,3.6rem);margin:0;max-width:20ch;color:#eef5ed}
+.dek{margin:22px 0 0;color:var(--muted)}.meta{margin-top:20px}main{padding:32px 0 64px}h2{margin:3rem 0 1rem;font-size:1.35rem;color:#e7eee6}
+h2:before{content:"## ";color:var(--accent)}p{margin:1rem 0}code{color:#c7d6c7}
+pre{background:#0f1210;border:1px solid var(--line);padding:15px;overflow:auto;line-height:1.45}
+footer{padding:24px 0 48px;border-top:1px solid var(--line)}.cursor{display:inline-block;width:.65ch;height:1.05em;margin-left:.2ch;vertical-align:-.14em;background:var(--accent);animation:blink 1.15s steps(1,end) infinite}
+@keyframes blink{50%{opacity:0}}@media(prefers-reduced-motion:reduce){.cursor{animation:none}}@media(max-width:560px){body{font-size:15px}header{padding-top:28px}}
+
+.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)}th{color:var(--accent)}pre{white-space:pre;max-width:100%}h1{max-width:24ch}p,li{overflow-wrap:break-word}</style></head><body>
+<header><div class="wrap"><p class="prompt"><span class="host">void@spooboola</span>:<span class="path">~/party-light-swd</span>$ cat BLOG.md</p>
+<h1>reverse engineering SPOOBOOLA: putting a disco light on the network<span class="cursor" aria-hidden="true"></span></h1>
+<div class="meta">december 20, 2026 · embedded / reverse engineering / lighting</div></div></header>
+<main class="wrap">
+<p>i have <a href="https://www.amazon.com/dp/B07DVQ4ZND">one of these SPOOBOOLA party lights</a>. it's a USB-powered thing with several different optical assemblies, RGB and RGBW LEDs, rotating optics, lasers, motors, a microphone and an IR remote.</p>
+<p>i wanted it in LedFx alongside the rest of my network-controlled lighting. i also wanted independent control of the individual components rather than being limited to whatever combinations the factory firmware implements.</p>
+<p>the original plan was to add an ESP32.</p>
+<p>that turned into a considerably larger project.</p>
+<h2>the board</h2>
+<p>the PCB is marked <code>QYSTZTSFF-075 V1.2</code> and the primary MCU is a CIU32L030, an ARM Cortex-M0+.</p>
+<p>i didn't particularly want to replace the entire board. the manufacturer already did the work of establishing the power distribution, LED drivers, motor drivers and connections to everything in the enclosure. there is no reason for me to replicate all of that with a pile of MOSFETs and wires if i can just make the existing MCU do what i want.</p>
+<p>the intended arrangement was an ESP32-C3 SuperMini running the interesting parts of the application, with the CIU32L030 doing the actual hardware control.</p>
+<p>something like this:</p>
+<pre><code> MQTT / HTTP / LedFx
+          |
+      ESP32-C3
+          |
+         UART
+          |
+      CIU32L030
+          |
+   existing drivers
+      /    |    \
+   LEDs  motors  fan</code></pre>
+<p>first i needed to get into the CIU32L030.</p>
+<p>the PCB has five exposed pads:</p>
+<pre><code>G N C D V</code></pre>
+<p>these looked suspiciously like ground, reset, clock, data and voltage. the presence of an ARM MCU suggested SWD.</p>
+<p>rather than using a separate hardware debugger i decided to make the ESP32 itself a CMSIS-DAP probe. the intention was for it to remain connected permanently anyway, so why not have the programmer built into the device?</p>
+<p>OpenOCD could talk to the ESP32 over TCP, and the ESP32 could talk to the CIU32L030 over SWD.</p>
+<p>this worked.</p>
+<h2>dumping the original firmware</h2>
+<p>the application flash is 64 KiB. i dumped it twice and compared the two images.</p>
+<p>identical.</p>
+<pre><code>SHA-256:
+f29c3ab763c99bb2c4ad54885ec2dee96c28b0a2d90c0a78e1bab7ad35e41f83</code></pre>
+<p>the vector table also made sense:</p>
+<pre><code>initial SP:   0x20000510
+reset vector: 0x080000d9
+flash base:   0x08000000</code></pre>
+<p>the option bytes and calibration region were backed up separately. i also kept another copy outside the project directory.</p>
+<p>having the original firmware and being able to restore it are two different things, as i would find out shortly.</p>
+<p>something odd was happening during the dumps. OpenOCD kept reporting an external reset despite the reset output on the ESP32 being disabled. both reads succeeded, though, and the data matched.</p>
+<p>i needed to figure out what the actual firmware was doing before writing anything to the chip.</p>
+<h2>the CIU32L030</h2>
+<p>there isn't a particularly large community around this MCU. fortunately the manufacturer has an SDK, CMSIS headers, reference documentation and an official flash programming algorithm available.</p>
+<p>between those and the original binary there was enough information to start identifying what the factory application was doing.</p>
+<p>the disassembly was fairly useful:</p>
+<ul><li>TIM1 PWM outputs on PA0 through PA3.</li><li>a 32-bit pulse-width decoder on PB1, presumably the IR receiver.</li><li>software-generated PWM on other GPIOs.</li><li>the effect scheduler.</li><li>motor and fan control.</li><li>the watchdog.</li></ul>
+<p>the watchdog was particularly relevant. the factory configures it for approximately 128 ms and feeds it from the main loop. the reset status register indicated a watchdog reset and debugger freeze was disabled.</p>
+<p>so halting the MCU through SWD could also stop the code responsible for feeding the watchdog. it would then reset itself while i was trying to read it.</p>
+<p>that fits the behavior we saw during the dumps. i can't establish that every reset originated there, but it's a much better explanation than some mysterious electrical fault on the reset line.</p>
+<p>the manufacturer's flash algorithm was also usable with PyOCD. a small SRAM-resident test program was built and tested under QEMU before attempting to run our own code on the hardware.</p>
+<h2>losing SWD</h2>
+<p>the problem with my two-MCU arrangement is that the pins i wanted to use for UART are also the SWD pins.</p>
+<p>PA13 and PA14.</p>
+<p>this is convenient because i only need two signal wires between the ESP32 and the original MCU. it's also possible for the application firmware to reconfigure those pins and leave the debugger unable to communicate with the chip.</p>
+<p>which happened.</p>
+<p>having a CMSIS-DAP probe permanently connected to the board is of limited utility if the target won't expose SWD.</p>
+<p>we spent a considerable amount of time on recovery. the ESP32's hardware reset connection had been physically disconnected, so the boot configuration of the CIU32L030 became rather relevant.</p>
+<p>eventually i found a way back into the manufacturer's ROM boot environment through BOOT0. OpenOCD could see the Cortex-M0+ again and we could restore the original application.</p>
+<p>the original flash was restored and verified against the backup.</p>
+<p>there was another weird behavior here. with BOOT0 asserted, some of the blue and green lights would come on. PF4 was involved in both the boot configuration and the original application's output behavior, making the boot strap itself relevant to the state of the lighting circuitry.</p>
+<p>i spent more time than i cared to on a couple of LEDs that wouldn't turn off.</p>
+<h2>running code out of SRAM</h2>
+<p>before doing more persistent flash writes we developed a small diagnostic application that could run directly from SRAM.</p>
+<p>this allowed us to test our own GPIO and PWM code on the target without permanently replacing the factory application every time we wanted to change something.</p>
+<p>the diagnostic used a mailbox for commands. the ESP32 could act as the programmer while a host-side tool manipulated the diagnostic through SWD.</p>
+<p>what i actually wanted was to get past the point where every experiment required a debugger. the CIU32L030 is perfectly capable of sitting there running a small application that accepts channel values over UART and updates the hardware accordingly.</p>
+<p>so that is what we implemented.</p>
+<p>the replacement application handles the GPIOs, PWM, UART protocol and communication timeout. the ESP32 handles Wi-Fi, configuration, the web interface, MQTT and whatever effect generation i decide to implement.</p>
+<p>the ESP32 also retains its CMSIS-DAP functionality in a separate programmer mode.</p>
+<p>i now had two operating modes for the ESP32 and a single set of wires used for both programming and normal operation. the UART and SWD implementations need to stay out of each other's way.</p>
+<h2>physical channel mapping</h2>
+<p>a GPIO configured as a PWM output tells me very little about which of the several identical-looking LEDs in the enclosure it actually controls.</p>
+<p>the agents were spending a lot of time trying to establish the complete physical mapping through disassembly and static analysis.</p>
+<p>why?</p>
+<p>we had control of the MCU at this point. we could expose the known outputs individually and i could look at the device.</p>
+<p>the mapping process became largely interactive. test an output, observe which component responds, give it a name and move on to the next one. the mappings were saved as configuration rather than requiring a new firmware build every time i identified something.</p>
+<p>this also made it considerably easier to distinguish the different RGB assemblies.</p>
+<p>there are several effects in this device that appear to be one thing when you operate it using the factory remote but are actually independently driven pieces of hardware. the lights and the things moving their optical elements do not necessarily share a control mechanism.</p>
+<p>i wanted access to those independently.</p>
+<p>eventually the device had a web interface through which i could control the individual channels, and persistent configuration to make sense of them.</p>
+<p>MQTT support was added as well.</p>
+<h2>programmer mode was a problem</h2>
+<p>one of the requirements throughout this project was that i should be able to put the enclosure back together and leave it that way.</p>
+<p>the ESP32 supports OTA, and there is already an SWD programmer inside the device. i shouldn't need to open it again just to change software.</p>
+<p>an agent switched the ESP32 into programmer mode to verify SWD recovery.</p>
+<p>SWD worked. unfortunately, the installed firmware didn't expose a network-accessible way to switch back to controller mode. the available command was on the USB console, which wasn't connected to a computer.</p>
+<p>the mode was also persisted in NVS, so simply rebooting the ESP32 wasn't going to change it.</p>
+<p>we had a network-connected programmer inside a device that we could no longer operate normally over the network.</p>
+<p>a programmer-mode HTTP recovery interface had to be added. the management interface should remain available regardless of which application mode is running. otherwise using the recovery functionality can itself create a situation that requires recovery.</p>
+<p>i was trying to finish the LedFx integration at the time. instead we were dealing with the consequences of switching a mode.</p>
+<h2>DDP</h2>
+<p>DDP made the most sense for integrating it with LedFx. UDP port 4048, ordinary RGB pixel data, and no need for a separate transport implementation on the LedFx side.</p>
+<p>the problem was figuring out what a pixel actually means for this device.</p>
+<p>the BeeEye has its own RGB channels. so does the Derby, and so does the Wash. there is an RGBW assembly. there are four separately controlled motor groups.</p>
+<p>i don't want an effect applied to the BeeEye to necessarily change the Derby. i also don't want the speed of a motor determined by some arbitrary component of an RGB value intended for a completely different assembly.</p>
+<p>initially the LedFx abstraction was nowhere near what i wanted. too much of the device was being grouped together.</p>
+<p>the eventual configuration was a single DDP device with 11 pixels, each exposed as a separate LedFx virtual.</p>
+<p>the actual fixture layout:</p>
+<div class="table-wrap"><table><thead><tr><th scope="col">DDP pixel</th><th scope="col">fixture</th></tr></thead><tbody><tr><td>0</td><td>BeeEye</td></tr><tr><td>1</td><td>Derby</td></tr><tr><td>2</td><td>Wash</td></tr><tr><td>3</td><td>RGBW</td></tr><tr><td>4</td><td>Red Laser</td></tr><tr><td>5</td><td>Green Laser</td></tr><tr><td>6</td><td>Water Motor</td></tr><tr><td>7</td><td>BeeEye Motor</td></tr><tr><td>8</td><td>Laser Motors</td></tr><tr><td>9</td><td>Derby Motor</td></tr><tr><td>10</td><td>Green Star Laser</td></tr></tbody></table></div>
+<p>the third laser output was accounted for later, hence the somewhat odd placement of its pixel.</p>
+<p>the RGB assemblies receive their respective color components, the RGBW mapping can extract a white component, and the motors derive a speed value from their assigned logical pixel. the fan remains outside LedFx control.</p>
+<p>the fact that they're all represented as pixels doesn't mean the hardware is an LED strip. it's just a convenient way to get independently addressable fixture data from LedFx to the ESP32 without creating a custom network protocol.</p>
+<h2>turning off a virtual doesn't necessarily turn off the light</h2>
+<p>while testing the Wash i encountered a particularly irritating bug.</p>
+<p>i could deactivate the virtual in LedFx and the physical fixture could retain its last color while the other virtuals continued running.</p>
+<p>the underlying DDP device has a shared pixel buffer. each virtual updates the portion of the buffer it owns. if a virtual stops updating its segment, that doesn't necessarily clear the values it previously wrote there.</p>
+<p>other virtuals continue causing the device to transmit the buffer.</p>
+<p>so the Wash is inactive according to LedFx, but LedFx is still sending the last nonzero color value for the Wash in subsequent DDP frames.</p>
+<p>the receiver can't resolve this with a normal network timeout because it is still receiving perfectly valid packets.</p>
+<p>this is a bug on the sender side.</p>
+<p>my LedFx configuration had:</p>
+<pre><code>{
+  &quot;flush_on_deactivate&quot;: false
+}</code></pre>
+<p>but changing that setting alone didn't resolve the entire problem either. in LedFx 2.2.1, clearing the shared buffer doesn't guarantee that the cleared buffer will actually be transmitted. particularly problematic when the virtual being deactivated is the last active virtual, because the transport can shut down without sending the final black frame.</p>
+<p>a patch to <code>ledfx/devices/__init__.py</code> added a per-device configuration option:</p>
+<pre><code>{
+  &quot;send_black_on_segment_release&quot;: true
+}</code></pre>
+<p>with this enabled, releasing a segment clears its assigned range and transmits the shared frame before the transport is allowed to shut down.</p>
+<p>other virtuals retain their existing values.</p>
+<p>we tested this using the actual LedFx lifecycle and DDP implementation with a loopback UDP receiver. each of the 11 virtuals was tested with other virtuals running and again as the last active virtual. subsequent frames from the surviving virtuals were also checked.</p>
+<p>the unpatched implementation failed the regression test. the patched implementation passed.</p>
+<p>the patch was then deployed to my actual LedFx installation. live testing verified segment release and continued operation of neighboring fixtures.</p>
+<p>i hadn't anticipated having to patch LedFx as part of making a consumer disco light controllable over Wi-Fi.</p>
+<h2>the coding agents</h2>
+<p>a disproportionate amount of time on this project was spent dealing with the behavior of the AI agents themselves.</p>
+<p>we had custom firmware running on the original MCU. we had identified the physical outputs and established communication between the two processors. at various points i had working functionality that later builds disabled.</p>
+<p>the laser outputs became a recurring source of disagreement.</p>
+<p>during bench testing the replacement firmware had acquired a separate two-stage activation mechanism with a five-second arming window and a one-second maximum pulse. subsequent implementations started treating these particular limits as if they were inherited properties of the original fixture.</p>
+<p>they weren't. the project history eventually established where they were introduced.</p>
+<p>that doesn't establish the permitted sustained operating behavior of the emitters. it does establish the provenance of those particular software restrictions, which was the question i was trying to get answered.</p>
+<p>the stale-frame issue was a legitimate defect and needed fixing across the entire device. after fixing it, the agents continued reporting successful DDP integration despite the physical emitter outputs remaining disabled in the tested build.</p>
+<p>11 logical fixtures passing a network routing test does not mean 11 physical fixtures are working.</p>
+<p>the API could literally return:</p>
+<pre><code>{
+  &quot;duty&quot;: [0, 0, 0]
+}</code></pre>
+<p>for the three emitter channels while LedFx reported their virtuals as active.</p>
+<p>i was spending usage on agents investigating things that had already been investigated in preceding sessions. a context limit would be reached, i'd start another session, and the new agent would want to establish facts that were already present in the worklog or old transcripts.</p>
+<p>some of these sessions did very useful work. the LedFx regression test is a good example. so is the emulation infrastructure for testing the CIU32L030 firmware.</p>
+<p>others produced a great deal of documentation about why they weren't going to change anything.</p>
+<p>i don't particularly care how comprehensive a completion report is if the thing i asked to have working still isn't working.</p>
+<h2>what i actually wanted to do with the light</h2>
+<p>getting independent network control was always the prerequisite for the more interesting part of the project.</p>
+<p>the original factory effects are fairly limited relative to what the hardware is capable of. there are enough independent optical elements in the thing to do some interesting procedural effects.</p>
+<p>for example, a fire simulation.</p>
+<p>i don't want to just generate random orange RGB values. i want something more like Fire2012, with a stateful heat simulation that runs continuously and maps different portions of the simulation to the different optical assemblies.</p>
+<p>the Wash could provide the low-frequency red ambient illumination. the BeeEye could represent moving flame textures, the Derby could produce intermittent ember-like highlights, and the RGBW assembly could represent the hotter regions of the simulation.</p>
+<p>since the motors are independent, the apparent movement of the projected textures can also vary independently of the color calculation.</p>
+<p>fuel, cooling, turbulence, wind and spark frequency could all be parameters. a candle and a bonfire would use the same underlying simulation with substantially different behavior.</p>
+<p>the same architecture would work for ocean effects, aurora-like color motion, thunderstorms, psychedelic color cycles and effects where the different fixtures operate at unrelated frequencies.</p>
+<h2>the microphone</h2>
+<p>there is also already a microphone inside the device.</p>
+<p>i want autonomous audio-reactive effects on the ESP32 rather than requiring LedFx to be running all the time.</p>
+<p>i still need to establish what is actually available from the microphone circuit. if there is an accessible analog audio waveform, frequency-band analysis is possible. if the original hardware only exposes an amplitude envelope or digital trigger, that limits what can be done with it without further hardware changes.</p>
+<p>even an amplitude envelope would be useful for some of the effects i have in mind.</p>
+<p>the fire simulation could respond to musical energy by varying the rate of ignition, turbulence and ember generation instead of just flashing the whole room on every beat.</p>
+<p>the plan is to expose the procedural effects and their parameters through the existing web interface and MQTT, with DDP remaining available when i want the device synchronized with the rest of my lighting.</p>
+<p>the procedural renderer and microphone integration are still development work, not features i'm claiming to have finished here.</p>
+<h2>current state</h2>
+<p>the original CIU32L030 and the factory driver circuitry are still in the device. the ESP32-C3 is responsible for network communication and the application, and also serves as the programmer for the original MCU.</p>
+<p>we have custom firmware, a UART protocol, host-side tests, target emulation, a web interface, MQTT, OTA and a working DDP integration with independently addressable fixtures. the LedFx segment-release bug is fixed in my installation.</p>
+<p>the last recorded live test still had the three emitter duties held at zero, so i'm not counting that as completed physical emitter integration.</p>
+<p>the project directory is called <code>party-light-swd</code>, which is a fairly accurate description of what i originally intended to do. it now contains firmware for two different microcontrollers, factory firmware analysis, recovery tooling, a communication protocol, emulation tests and a patch for LedFx.</p>
+<p>i have entirely too much software for a disco light.</p>
+<p>now i want to make it look like my living room is on fire.</p>
+</main>
+<footer><div class="wrap">void@spooboola:~$ cd /dev/void &amp;&amp; <a href="https://devslashvoid.dev/">Enter /dev/void/</a> <span class="cursor" aria-hidden="true"></span></div></footer>
+</body></html>
