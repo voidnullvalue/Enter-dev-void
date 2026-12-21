@@ -143,7 +143,10 @@ def parse_published(value):
     normalized = value.strip()
     if normalized.endswith("Z"):
         normalized = normalized[:-1] + "+00:00"
-    return datetime.fromisoformat(normalized)
+    published = datetime.fromisoformat(normalized)
+    if published.tzinfo is None:
+        published = published.replace(tzinfo=timezone.utc)
+    return published
 
 
 def rss_datetime(value):
